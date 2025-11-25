@@ -3,7 +3,7 @@ package co.rabbitmq;
 import java.io.Serializable;
 
 public class Cliente implements Serializable {
-    private String id;
+    private String idCliente;
     private String nombre;
     private String origen;
     private String destino;
@@ -12,8 +12,8 @@ public class Cliente implements Serializable {
 
     public Cliente() {}
 
-    public Cliente(String id, String nombre, String origen, String destino, String estado, String zona) {
-        this.id = id;
+    public Cliente(String idCliente, String nombre, String origen, String destino, String estado, String zona) {
+        this.idCliente = idCliente;
         this.nombre = nombre;
         this.origen = origen;
         this.destino = destino;
@@ -21,8 +21,8 @@ public class Cliente implements Serializable {
         this.zona = zona;
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public String getId() { return idCliente; }
+    public void setId(String idCliente) { this.idCliente = idCliente; }
 
     public String getNombre() { return nombre; }
     public void setNombre(String nombre) { this.nombre = nombre; }
@@ -47,7 +47,7 @@ public class Cliente implements Serializable {
     @Override
     public String toString() {
         return "Cliente{" +
-                "id='" + id + '\'' +
+                "idCliente='" + idCliente + '\'' +
                 ", nombre='" + nombre + '\'' +
                 ", origen='" + origen + '\'' +
                 ", destino='" + destino + '\'' +

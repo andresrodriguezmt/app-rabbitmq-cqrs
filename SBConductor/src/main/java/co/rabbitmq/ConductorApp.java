@@ -2,12 +2,13 @@ package co.rabbitmq;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import co.rabbitmq.Cliente;
-import co.rabbitmq.Conductor;
-import co.rabbitmq.Asignacion;
 import co.rabbitmq.Producer;
 import co.rabbitmq.Receiver;
+import org.cqrs.postgres.command.dto.AsignacionDto;
+import org.cqrs.postgres.command.dto.ConductorDto;
+import org.cqrs.postgres.command.dto.ClienteDto;
+import org.cqrs.postgres.command.dto.ConductorEvento;
+import org.springframework.web.client.RestTemplate;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -16,14 +17,15 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.Map;
-import java.util.UUID;
 import java.time.format.DateTimeFormatter;
+import java.util.Optional;
 
 public class ConductorApp extends JFrame implements ActionListener {
 
     private final Producer producer;
     private final Receiver receiver;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final RestTemplate rest = new RestTemplate();
 
     // Nombres de colas
     private final String COLA_SOLICITUDES_CONDUCTORES = "solicitudes_conductores";
@@ -449,23 +451,26 @@ public class ConductorApp extends JFrame implements ActionListener {
             return;
         }
 
-        Conductor conductor = new Conductor(
-                UUID.randomUUID().toString(),
-                nombreConductor,
-                vehiculo,
-                "Sin cliente asignado",
-                "",
-                zona
-        );
+        ConductorDto conductorDto = new ConductorDto();
+        conductorDto.setNombre(nombreConductor);
+        conductorDto.setVehiculo(vehiculo);
+        conductorDto.setMensaje("Sin cliente asignado");
+        conductorDto.setDisponibilidad("");
+        conductorDto.setZona(zona);
 
-        String json = mapper.writeValueAsString(conductor);
+        ConductorEvento conductorEvento = new ConductorEvento();
+        conductorEvento.setTipoEvento("CrearConductor");
+        conductorEvento.setConductorDto(conductorDto);
 
+        conductorDto = rest.postForObject("http://localhost:8862/LuxuryRide/ConductorCommand/crear", conductorEvento, ConductorDto.class);
+
+        String pkConductor = String.valueOf(conductorDto.getId());
         try {
-            producer.sendToQueue(COLA_SOLICITUDES_CONDUCTORES, json);
+            producer.sendToQueue(COLA_SOLICITUDES_CONDUCTORES, pkConductor);
             agregarMensaje("ENVIANDO REGISTRO",
-                    "Nombre: " + nombreConductor +
-                            "\nVehículo: " + vehiculo +
-                            "\nZona: " + zona +
+                    "Nombre: " + conductorDto.getNombre() +
+                            "\nVehículo: " + conductorDto.getVehiculo() +
+                            "\nZona: " + conductorDto.getZona() +
                             "\nHora: " + java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
         } catch (Exception ex) {
             mostrarError("Error enviando registro: " + ex.getMessage());
@@ -543,19 +548,18 @@ public class ConductorApp extends JFrame implements ActionListener {
                 });
                 return;
             }
+            int pkAsignacion = Integer.parseInt(json);
 
-            Asignacion asignacion = mapper.readValue(json, Asignacion.class);
+            Optional<AsignacionDto> asignacionDto = Optional.ofNullable(rest.getForObject("http://localhost:8081/LuxuryRide/AsignacionQuery/obtener/" + pkAsignacion, AsignacionDto.class));
+
             SwingUtilities.invokeLater(() -> {
                 agregarMensaje("🚖 NUEVA SOLICITUD",
-                        "Cliente: " + asignacion.getCliente().getNombre() +
-                                "\nRuta: " + asignacion.getCliente().getOrigen() + " → " + asignacion.getCliente().getDestino() +
-                                "\nZona: " + (asignacion.getConductor() != null ? asignacion.getConductor().getZona() : "N/A"));
-                labelStatus.setText("📱 Nueva solicitud - " + asignacion.getCliente().getNombre());
+                        "Cliente: " + asignacionDto.get().getCliente().getNombre() +
+                                "\nRuta: " + asignacionDto.get().getCliente().getOrigen() + " → " + asignacionDto.get().getCliente().getDestino() +
+                                "\nZona: " + (asignacionDto.get().getConductor() != null ? asignacionDto.get().getConductor().getZona() : "N/A"));
+                labelStatus.setText("📱 Nueva solicitud - " + asignacionDto.get().getCliente().getNombre());
                 labelStatus.setForeground(COLOR_DORADO);
             });
-
-        } catch (JsonProcessingException e) {
-            procesarMensajeConfirmacion(json);
         } catch (Exception e) {
             agregarMensaje("❌ ERROR", "Mensaje: " + json + "\nError: " + e.getMessage());
         }

@@ -14,8 +14,6 @@ public class ClienteDto {
 
     private Integer idCliente;
     private String nombre;
-    private String cedula;
-    private String contrasenia;
     private String origen;
     private String destino;
     private String estado;

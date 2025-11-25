@@ -1,7 +1,11 @@
 package org.cqrs.postgres.command.persistencia.entidades;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
+
+import java.util.List;
 
 
 @NoArgsConstructor
@@ -22,21 +26,22 @@ public class Cliente {
     @Column(name = "CLI_NOMBRE", nullable = false)
     private String nombre;
 
-    @Column(name = "CLI_CEDULA", nullable = false)
-    private String cedula;
-
-    @Column(name = "CLI_CONTRASENIA", nullable = false)
-    private String contrasenia;
-
-    @Column(name = "CLI_ORIGEN", nullable = false)
+    @Column(name = "CLI_ORIGEN", nullable = true)
     private String origen;
 
-    @Column(name = "CLI_DESTINO", nullable = false)
+    @Column(name = "CLI_DESTINO", nullable = true)
     private String destino;
 
-    @Column(name = "CLI_ESTADO", nullable = false)
+    @Column(name = "CLI_ESTADO", nullable = true)
     private String estado;
 
-    @Column(name = "CLI_ZONA", nullable = false)
+    @Column(name = "CLI_ZONA", nullable = true)
     private String zona;
+
+    @OneToMany(cascade = {CascadeType.PERSIST}, mappedBy = "cliente")
+    @JsonIgnore
+    @ToString.Exclude
+    @JsonIgnoreProperties({"cliente", "conductor"})
+    private List<Asignacion> asignaciones;
+
 }

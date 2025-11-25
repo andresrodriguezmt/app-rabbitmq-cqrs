@@ -2,12 +2,10 @@ package co.rabbitmq;
 
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import co.rabbitmq.Cliente;
-import co.rabbitmq.Conductor;
-import co.rabbitmq.Asignacion;
-import co.rabbitmq.Producer;
-import co.rabbitmq.Receiver;
+import org.cqrs.postgres.command.dto.AsignacionDto;
+import org.cqrs.postgres.command.dto.ClienteDto;
+import org.cqrs.postgres.command.dto.ClienteEvento;
+import org.springframework.web.client.RestTemplate;
 
 import javax.swing.*;
 import javax.swing.border.*;
@@ -16,6 +14,7 @@ import java.awt.event.*;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public class ClienteApp extends JFrame implements ActionListener {
@@ -23,6 +22,8 @@ public class ClienteApp extends JFrame implements ActionListener {
     private final Producer producer;
     private final Receiver receiver;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final RestTemplate rest = new RestTemplate();
+    private int pkCliente;
 
     // --- Colores y fuentes ---
     private final Color COLOR_VINOTINTO = new Color(120, 16, 52);
@@ -84,17 +85,27 @@ public class ClienteApp extends JFrame implements ActionListener {
         nombreCliente = nombreCliente.trim();
 
         try {
-            // Solo enviamos el nombre en formato JSON
-            String json = mapper.writeValueAsString(nombreCliente);
-            producer.sendToQueue(COLA_REGISTRO_CLIENTES, json);
+            ClienteEvento clienteEvento = new ClienteEvento();
+            clienteEvento.setTipoEvento("CrearCliente");
+
+            ClienteDto clienteDto = new ClienteDto();
+            clienteDto.setNombre(nombreCliente);
+
+            clienteEvento.setClienteDto(clienteDto);
+
+            clienteDto = rest.postForObject("http://localhost:8862/LuxuryRide/ClienteCommand/crear", clienteEvento, ClienteDto.class);
+
+            pkCliente = clienteDto.getIdCliente();
+            producer.sendToQueue(COLA_REGISTRO_CLIENTES, String.valueOf(clienteDto.getIdCliente()));
         } catch (Exception e) {
             JOptionPane.showMessageDialog(null,
                     "Error registrando cliente: " + e.getMessage(),
                     "Error",
                     JOptionPane.ERROR_MESSAGE);
+            e.printStackTrace();
         }
-    }
 
+    }
 
     // ------------------ Configuración UI ------------------
     private void configurarVentana() {
@@ -263,7 +274,7 @@ public class ClienteApp extends JFrame implements ActionListener {
     }
 
     private JComboBox<String> crearComboBoxZona() {
-        String[] zonas = {"Seleccione zona", "Norte", "Sur", "Centro"};
+        String[] zonas = {"Seleccione zona", "norte", "sur", "centro"};
         JComboBox<String> comboBox = new JComboBox<>(zonas);
         comboBox.setFont(FUENTE_NORMAL);
         comboBox.setBackground(Color.WHITE);
@@ -422,10 +433,16 @@ public class ClienteApp extends JFrame implements ActionListener {
             return;
         }
 
-        Cliente cliente = new Cliente(UUID.randomUUID().toString(), nombreCliente, origen, destino, "Esperando", zona);
-        String json = mapper.writeValueAsString(cliente);
+        ClienteEvento clienteEvento = new ClienteEvento();
+        clienteEvento.setTipoEvento("ActualizarCliente");
 
-        producer.sendToQueue(COLA_SOLICITUDES, json);
+        ClienteDto clienteDto = new ClienteDto(pkCliente, nombreCliente, origen, destino, "Esperando", zona);
+
+        clienteEvento.setClienteDto(clienteDto);
+
+        rest.put("http://localhost:8862/LuxuryRide/ClienteCommand/actualizar", clienteEvento);
+
+        producer.sendToQueue(COLA_SOLICITUDES, String.valueOf(pkCliente)); //solo es informativo, es decir indica que se creo algo que la bd lo revise por asi decirlo
 
         agregarMensaje("🚖 SOLICITUD ENVIADA",
                 "Cliente: " + nombreCliente +
@@ -553,17 +570,21 @@ public class ClienteApp extends JFrame implements ActionListener {
             return;
         }
         try {
-            Asignacion asignacion = mapper.readValue(json, Asignacion.class);
-            String nombreClienteAsignacion = asignacion.getCliente().getNombre();
+
+            int pkAsignacion = Integer.parseInt(json);
+
+            Optional<AsignacionDto> asignacionDto = Optional.ofNullable(rest.getForObject("http://localhost:8081/LuxuryRide/AsignacionQuery/obtener/" + pkAsignacion, AsignacionDto.class));
+
+            String nombreClienteAsignacion = asignacionDto.get().getCliente().getNombre();
             if (nombreClienteAsignacion != null && nombreClienteAsignacion.trim().equalsIgnoreCase(nombreCliente.trim())) {
                 SwingUtilities.invokeLater(() -> {
                     agregarMensaje("✅ ASIGNACIÓN CONFIRMADA",
-                            "Cliente: " + asignacion.getCliente().getNombre() +
-                                    "\nConductor: " + asignacion.getConductor().getNombre() +
-                                    "\nVehículo: " + asignacion.getConductor().getVehiculo() +
-                                    "\nZona: " + (asignacion.getConductor().getZona() != null ?
-                                    asignacion.getConductor().getZona() : "No especificada"));
-                    labelStatus.setText("🎉 Conductor en camino! - " + asignacion.getConductor().getNombre());
+                            "Cliente: " + asignacionDto.get().getCliente().getNombre() +
+                                    "\nConductor: " + asignacionDto.get().getConductor().getNombre() +
+                                    "\nVehículo: " + asignacionDto.get().getConductor().getVehiculo() +
+                                    "\nZona: " + (asignacionDto.get().getConductor().getZona() != null ?
+                                    asignacionDto.get().getConductor().getZona() : "No especificada"));
+                    labelStatus.setText("🎉 Conductor en camino! - " + asignacionDto.get().getConductor().getNombre());
                     labelStatus.setForeground(COLOR_DORADO);
                 });
             }

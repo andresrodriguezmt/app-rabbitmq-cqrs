@@ -5,9 +5,14 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 
 import co.rabbitmq.Receiver;
 import co.rabbitmq.Producer;
-import co.rabbitmq.Conductor;
-import co.rabbitmq.Cliente;
-import co.rabbitmq.Asignacion;
+import org.cqrs.postgres.command.persistencia.entidades.Conductor;
+import org.cqrs.postgres.command.persistencia.entidades.Cliente;
+import org.cqrs.postgres.command.persistencia.entidades.Asignacion;
+import org.cqrs.postgres.command.dto.AsignacionDto;
+import org.cqrs.postgres.command.dto.ConductorDto;
+import org.cqrs.postgres.command.dto.AsignacionEvento;
+import org.cqrs.postgres.query.dto.ClienteDto;
+import org.springframework.web.client.RestTemplate;
 
 import java.util.*;
 import java.util.concurrent.*;
@@ -16,9 +21,11 @@ public class Servidor {
 
     private final Producer producer;
     private final Receiver receiver;
+
+    private final RestTemplate rest = new RestTemplate();
     private final ObjectMapper mapper = new ObjectMapper();
 
-    private final ArrayList<Conductor> listaConductores = new ArrayList<>();
+    private final ArrayList<ConductorDto> listaConductores = new ArrayList<>();
     private final ArrayList<String> listaClientes = new ArrayList<>();
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
 
@@ -107,10 +114,13 @@ public class Servidor {
 
     private void procesarSolicitudCliente(String mensaje) {
         try {
-            Cliente cliente = mapper.readValue(mensaje, Cliente.class);
-            System.out.println("🧍 Solicitud recibida del cliente: " + cliente.getNombre() + " - Zona: " + cliente.getZona());
-            asignarConductor(cliente);
-        } catch (JsonProcessingException e) {
+
+            int idCliente = Integer.parseInt(mensaje);
+
+            Optional<ClienteDto> clienteDto = Optional.ofNullable(rest.getForObject("http://localhost:8081/LuxuryRide/ClienteQuery/obtener/" + idCliente, ClienteDto.class));
+
+            asignarConductor(mapper.convertValue(clienteDto.get(), Cliente.class));
+        } catch (Exception e) {
             System.err.println("Error procesando solicitud cliente: " + e.getMessage());
         }
     }
@@ -118,22 +128,25 @@ public class Servidor {
 
     private void procesarSolicitudConductor(String mensaje) {
         try {
-            Conductor conductor = mapper.readValue(mensaje, Conductor.class);
-            conductor.setDisponibilidad(ESTADO_LIBRE);
-            listaConductores.add(conductor);
-            System.out.println("🚗 Conductor registrado: " + conductor.getNombre() + " - Zona: " + conductor.getZona());
+
+            int pkConductor = Integer.parseInt(mensaje);
+            Optional<ConductorDto> conductorDto = Optional.ofNullable(rest.getForObject("http://localhost:8081/LuxuryRide/ConductorQuery/obtener/" + pkConductor, ConductorDto.class));
+
+            conductorDto.get().setDisponibilidad(ESTADO_LIBRE);
+            listaConductores.add(conductorDto.get());
+            System.out.println("🚗 Conductor registrado: " + conductorDto.get().getNombre() + " - Zona: " + conductorDto.get().getZona());
 
 
             Map<String, String> respuesta = new HashMap<>();
-            respuesta.put("nombre", conductor.getNombre()); // Incluir nombre para filtrado
+            respuesta.put("nombre", conductorDto.get().getNombre());
             respuesta.put("estado", "registrado");
             respuesta.put("mensaje", "Tu registro fue exitoso. Bienvenido a Luxury Ride 🚘");
-            respuesta.put("zona", conductor.getZona());
+            respuesta.put("zona", conductorDto.get().getZona());
 
             String jsonRespuesta = mapper.writeValueAsString(respuesta);
             enviarMensajeCola(COLA_CONFIRMACION_CONDUCTOR, jsonRespuesta);
 
-            System.out.println("📩 Confirmación enviada para conductor: " + conductor.getNombre());
+            System.out.println("📩 Confirmación enviada para conductor: " + conductorDto.get().getNombre());
 
         } catch (Exception e) {
             System.err.println("Error procesando conductor: " + e.getMessage());
@@ -143,7 +156,11 @@ public class Servidor {
 
     private void procesarRegistroCliente(String mensaje) {
         try {
-            String nombreCliente = mapper.readValue(mensaje, String.class);
+            int idCliente = mapper.readValue(mensaje, Integer.class);
+
+            Optional<ClienteDto> clienteDto = Optional.ofNullable(rest.getForObject("http://localhost:8081/LuxuryRide/ClienteQuery/obtener/" + idCliente, ClienteDto.class));
+            String nombreCliente = clienteDto.get().getNombre();
+
             if (!listaClientes.contains(nombreCliente)) {
                 listaClientes.add(nombreCliente);
                 System.out.println("🧾 Cliente registrado: " + nombreCliente);
@@ -157,8 +174,8 @@ public class Servidor {
 
 
     private void asignarConductor(Cliente cliente) {
-        // Buscar conductores disponibles en la misma zona que el cliente
-        Optional<Conductor> conductorLibre = listaConductores.stream()
+
+        Optional<ConductorDto> conductorLibre = listaConductores.stream()
                 .filter(c -> ESTADO_LIBRE.equals(c.getDisponibilidad()))
                 .filter(c -> c.getZona() != null && c.getZona().equalsIgnoreCase(cliente.getZona()))
                 .findFirst();
@@ -169,28 +186,36 @@ public class Servidor {
             return;
         }
 
-        Conductor conductor = conductorLibre.get();
-        conductor.setDisponibilidad("Ocupado");
+        ConductorDto conductorDto = conductorLibre.get();
+        conductorDto.setDisponibilidad("Ocupado");
 
-        Asignacion asignacion = new Asignacion(cliente, conductor);
+        AsignacionDto asignacionDto = new AsignacionDto(); //aqui se crearia la otra entidad
 
+        asignacionDto.setCliente(cliente);
+        asignacionDto.setConductor(mapper.convertValue(conductorDto, Conductor.class));
+
+        org.cqrs.postgres.command.dto.AsignacionEvento asignacionEvento = new AsignacionEvento();
+        asignacionEvento.setTipoEvento("CrearAsignacion");
+        asignacionEvento.setAsignacionDto(asignacionDto);
+
+        asignacionDto = rest.postForObject("http://localhost:8862/LuxuryRide/AsignacionCommand/crear", asignacionEvento, AsignacionDto.class);
+
+        String pkAsignacion = String.valueOf(asignacionDto.getIdAsignacion());
         try {
-            String json = mapper.writeValueAsString(asignacion);
 
-            String routingKey = obtenerRoutingKeyPorZona(conductor.getZona());
+            String routingKey = obtenerRoutingKeyPorZona(conductorDto.getZona());
             if (routingKey != null) {
-                enviarMensajeExchange(EXCHANGE_ASIGNACIONES_ZONAS, "topic", routingKey, json);
-                System.out.println("✅ Asignado " + conductor.getNombre() + " → " + cliente.getNombre() +
-                        " - Zona: " + conductor.getZona() + " - Routing Key: " + routingKey);
+                enviarMensajeExchange(EXCHANGE_ASIGNACIONES_ZONAS, "topic", routingKey, pkAsignacion);
+                System.out.println("✅ Asignado " + conductorDto.getNombre() + " → " + cliente.getNombre() +
+                        " - Zona: " + conductorDto.getZona() + " - Routing Key: " + routingKey);
             } else {
-                System.err.println("❌ Zona no válida: " + conductor.getZona());
+                System.err.println("❌ Zona no válida: " + conductorDto.getZona());
             }
 
+            enviarMensajeCola(COLA_ASIGNACION_CONDUCTOR, pkAsignacion);
 
-            enviarMensajeCola(COLA_ASIGNACION_CONDUCTOR, json);
-
-        } catch (JsonProcessingException e) {
-            System.err.println("Error enviando asignación: " + e.getMessage());
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 
@@ -229,7 +254,7 @@ public class Servidor {
     }
     public List<String> getListaConductores() {
         List<String> nombres = new ArrayList<>();
-        for (Conductor c : listaConductores) {
+        for (ConductorDto c : listaConductores) {
             nombres.add(c.getNombre() + " - Zona: " + c.getZona());
         }
         return nombres;

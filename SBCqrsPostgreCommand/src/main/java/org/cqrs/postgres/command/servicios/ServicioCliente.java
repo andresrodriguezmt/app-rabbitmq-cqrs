@@ -18,7 +18,7 @@ public class ServicioCliente {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ProducerConfig producerConfig;
     private final RepositorioCliente repositorioCliente;
-    private final String colaEnvioMensajes = "luxury-cqrs";
+    private final String colaEnvioMensajes = "luxury-cqrs-cliente";
 
     public ServicioCliente(RepositorioCliente repositorioCliente, ProducerConfig producerConfig){
         this.repositorioCliente = repositorioCliente;
@@ -34,6 +34,7 @@ public class ServicioCliente {
 
         if (clienteDto.getIdCliente() == null) {
             Cliente cliente = repositorioCliente.crear(modelMapper.map(clienteDto, Cliente.class));
+            clienteEvento.setClienteDto(modelMapper.map(cliente, ClienteDto.class));
             enviarmensajeRabbit(clienteEvento);
             return modelMapper.map(cliente, ClienteDto.class);
         } else {
@@ -42,9 +43,30 @@ public class ServicioCliente {
                 return clienteDto;
             } else {
                 Cliente cliente = repositorioCliente.crear(modelMapper.map(clienteDto, Cliente.class));
+                clienteEvento.setClienteDto(modelMapper.map(cliente, ClienteDto.class));
+                enviarmensajeRabbit(clienteEvento);
                 return modelMapper.map(cliente, ClienteDto.class);
             }
         }
+    }
+
+    public ClienteDto actualizar (ClienteEvento clienteEvento){
+        ClienteDto clienteDto = clienteEvento.getClienteDto();
+        if(clienteDto.getIdCliente() != null){
+            Optional<ClienteDto> nuevoCliente = obtenerPorPk(clienteDto.getIdCliente());
+            if(nuevoCliente.isPresent()){
+                if(clienteDto.getEstado() != null) nuevoCliente.get().setEstado(clienteDto.getEstado());
+                if(clienteDto.getDestino() != null) nuevoCliente.get().setDestino(clienteDto.getDestino());
+                if(clienteDto.getZona() != null) nuevoCliente.get().setZona(clienteDto.getZona());
+                if(clienteDto.getOrigen() != null) nuevoCliente.get().setOrigen(clienteDto.getOrigen());
+
+                Cliente cliente = repositorioCliente.actualizar(modelMapper.map(nuevoCliente.get(), Cliente.class));
+                clienteEvento.setClienteDto(modelMapper.map(cliente, ClienteDto.class));
+                enviarmensajeRabbit(clienteEvento);
+                return modelMapper.map(cliente, ClienteDto.class);
+            }
+        }
+        return clienteDto;
     }
 
     public void enviarmensajeRabbit (ClienteEvento clienteEvento){

@@ -27,4 +27,8 @@ public class RepositorioCliente {
     public Cliente crear(Cliente cliente){
         return crudCliente.save(cliente);
     }
+
+    public Cliente actualizar(Cliente cliente){
+        return crudCliente.save(cliente);
+    }
 }

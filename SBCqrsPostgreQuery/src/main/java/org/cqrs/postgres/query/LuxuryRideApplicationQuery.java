@@ -1,11 +1,12 @@
 package org.cqrs.postgres.query;
 
-import lombok.extern.log4j.Log4j2;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.mongodb.repository.config.EnableMongoRepositories;
 
-@Log4j2
+
 @SpringBootApplication
+@EnableMongoRepositories
 public class LuxuryRideApplicationQuery {
     public static void main(String[] args) {
         SpringApplication.run(LuxuryRideApplicationQuery.class, args);

@@ -13,6 +13,7 @@
 
     <groupId>org.cqrs.postgres.command</groupId>
     <artifactId>SBCqrsPostgreCommand</artifactId>
+    <version>1.0.0</version>
 
     <properties>
         <java.version>21</java.version>

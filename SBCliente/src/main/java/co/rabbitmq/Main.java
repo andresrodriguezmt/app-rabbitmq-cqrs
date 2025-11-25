@@ -1,5 +1,6 @@
 package co.rabbitmq;
 
+
 public class Main {
     private static final String host = "localhost";
     private static final int puerto = 5672;
